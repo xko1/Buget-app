@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Never commit bank statements or exports
+*.pdf
+*.gpc
+*.abo
+private/

@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import './App.css'
+import { parseStatementFile, UnsupportedStatementError } from './parsers'
+import type { ParsedStatement } from './parsers'
+import { money, monthName } from './format'
+import BudgetingPage from './BudgetingPage'
 
-type PageId = 'home' | 'investments' | 'budgeting' | 'networth' | 'goals'
+type PageId = 'home' | 'investments' | 'budgeting' | 'networth' | 'goals' | 'savings'
 
 const icons: Record<PageId, ReactNode> = {
   home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
@@ -21,6 +25,12 @@ const icons: Record<PageId, ReactNode> = {
       <circle cx="12" cy="12" r="1" />
     </>
   ),
+  savings: (
+    <>
+      <path d="M19 10c0-3.3-3.1-6-7-6S5 6.7 5 10c0 1.9 1 3.6 2.5 4.7V18a1 1 0 0 0 1 1h1.5a1 1 0 0 0 1-1v-1h2v1a1 1 0 0 0 1 1h1.5a1 1 0 0 0 1-1v-3.3c.8-.6 1.4-1.3 1.8-2.2H20a1 1 0 0 0 1-1v-1.5a1 1 0 0 0-1-1z" />
+      <path d="M10 4.3V3M15.5 10h.01" />
+    </>
+  ),
 }
 
 const menu: { id: PageId; label: string }[] = [
@@ -29,7 +39,73 @@ const menu: { id: PageId; label: string }[] = [
   { id: 'budgeting', label: 'Budgeting' },
   { id: 'networth', label: 'Net worth' },
   { id: 'goals', label: 'Goals' },
+  { id: 'savings', label: 'Savings' },
 ]
+
+const themes = [
+  { name: 'Green', accent: '#10b981', light: '#34d399', soft: '#e7f8f1' },
+  { name: 'Blue', accent: '#3b82f6', light: '#60a5fa', soft: '#e8f0fe' },
+  { name: 'Purple', accent: '#8b5cf6', light: '#a78bfa', soft: '#f1ebfe' },
+  { name: 'Pink', accent: '#ec4899', light: '#f472b6', soft: '#fdeaf4' },
+  { name: 'Red', accent: '#ef4444', light: '#f87171', soft: '#fdecec' },
+  { name: 'Orange', accent: '#f97316', light: '#fb923c', soft: '#feefe5' },
+  { name: 'Yellow', accent: '#eab308', light: '#facc15', soft: '#fdf7dc' },
+  { name: 'Teal', accent: '#14b8a6', light: '#2dd4bf', soft: '#e3f7f5' },
+]
+
+function loadTheme() {
+  try {
+    const saved = localStorage.getItem('theme')
+    if (saved && themes.some((t) => t.name === saved)) return saved
+  } catch { /* storage not available */ }
+  return 'Green'
+}
+
+export type Statement = {
+  id: number
+  file: File
+  addedAt: Date
+  status: 'reading' | 'done' | 'error'
+  result?: ParsedStatement
+  error?: string
+}
+
+/** Statements whose totals matched, so their transactions can be trusted. */
+export function verifiedStatements(statements: Statement[]) {
+  return statements
+    .filter((s) => s.status === 'done' && s.result?.verified)
+    .map((s) => s.result!)
+    .sort((a, b) => (b.periodFrom ?? '').localeCompare(a.periodFrom ?? ''))
+}
+
+function StatementStatus({ st }: { st: Statement }) {
+  if (st.status === 'reading') return <span className="status reading">Reading…</span>
+  if (st.status === 'error') return <span className="status bad">{st.error}</span>
+  const r = st.result!
+  if (!r.verified) {
+    return <span className="status bad">Totals don’t match the statement – not imported. Please let me know.</span>
+  }
+  return (
+    <span className="status good">
+      ✓ {r.transactions.length} transactions · {r.periodFrom ? monthName(r.periodFrom) : r.bank} · totals match
+    </span>
+  )
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function UploadIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+    </svg>
+  )
+}
 
 function Icon({ id }: { id: PageId }) {
   return (
@@ -40,13 +116,25 @@ function Icon({ id }: { id: PageId }) {
   )
 }
 
-function HomePage({ onOpen }: { onOpen: (id: PageId) => void }) {
+function HomePage({ onOpen, statements, onUpload, onRemove }: {
+  onOpen: (id: PageId) => void
+  statements: Statement[]
+  onUpload: () => void
+  onRemove: (id: number) => void
+}) {
   const today = new Date().toLocaleDateString(undefined, {
     weekday: 'long', day: 'numeric', month: 'long',
   })
-  const cards: { id: PageId; title: string; hint: string }[] = [
+  const latest = verifiedStatements(statements)[0]
+  const cards: { id: PageId; title: string; hint: string; value?: string }[] = [
     { id: 'networth', title: 'Net worth', hint: 'Add your accounts and assets to see your net worth.' },
-    { id: 'budgeting', title: 'This month’s budget', hint: 'Set up a budget to track your spending.' },
+    latest
+      ? {
+          id: 'budgeting', title: 'Monthly budget',
+          value: money(-latest.summary.totalOut, latest.currency),
+          hint: `Spent in ${latest.periodFrom ? monthName(latest.periodFrom) : 'the last statement'}.`,
+        }
+      : { id: 'budgeting', title: 'Monthly budget', hint: 'Upload a bank statement to see your spending.' },
     { id: 'investments', title: 'Investments', hint: 'Add investments to follow their value.' },
     { id: 'goals', title: 'Goals', hint: 'Create a savings goal to track your progress.' },
   ]
@@ -64,10 +152,42 @@ function HomePage({ onOpen }: { onOpen: (id: PageId) => void }) {
               <span className="card-icon"><Icon id={c.id} /></span>
               <span className="card-title">{c.title}</span>
             </div>
-            <div className="card-value">—</div>
+            <div className={`card-value ${c.value ? 'has-value' : ''}`}>{c.value ?? '—'}</div>
             <p className="card-hint">{c.hint}</p>
           </button>
         ))}
+      </section>
+
+      <section className="statements">
+        <div className="section-head">
+          <h2>Bank statements</h2>
+          {statements.length > 0 && (
+            <button className="text-button" onClick={onUpload}>Upload more</button>
+          )}
+        </div>
+        {statements.length === 0 ? (
+          <button className="drop-hint" onClick={onUpload}>
+            <UploadIcon />
+            <span>No statements yet. Tap here or use the upload button at the top to add your monthly bank statements. They are read on this device and never sent anywhere.</span>
+          </button>
+        ) : (
+          <ul className="file-list">
+            {statements.map((st) => (
+              <li key={st.id}>
+                <span className="file-ext">{st.file.name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
+                <span className="file-info">
+                  <span className="file-name">{st.file.name}</span>
+                  <span className="file-meta">
+                    {formatSize(st.file.size)} · added {st.addedAt.toLocaleDateString()}
+                  </span>
+                  <StatementStatus st={st} />
+                </span>
+                <button className="remove" aria-label={`Remove ${st.file.name}`}
+                  onClick={() => onRemove(st.id)}>×</button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </>
   )
@@ -91,6 +211,66 @@ function PlaceholderPage({ id }: { id: PageId }) {
 export default function App() {
   const [page, setPage] = useState<PageId>('home')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [theme, setTheme] = useState(loadTheme)
+  const [statements, setStatements] = useState<Statement[]>([])
+  const [toast, setToast] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+  const nextId = useRef(1)
+
+  const pickFiles = () => fileInput.current?.click()
+
+  const onFiles = (list: FileList | null) => {
+    if (!list || list.length === 0) return
+    const added: Statement[] = Array.from(list).map((file) => ({
+      id: nextId.current++, file, addedAt: new Date(), status: 'reading',
+    }))
+    setStatements((prev) => [...added, ...prev])
+    setToast(added.length === 1 ? `Reading ${added[0].file.name}…` : `Reading ${added.length} statements…`)
+    setPage('home')
+    if (fileInput.current) fileInput.current.value = ''
+
+    for (const st of added) {
+      const update = (patch: Partial<Statement>) =>
+        setStatements((prev) => prev.map((x) => (x.id === st.id ? { ...x, ...patch } : x)))
+      parseStatementFile(st.file)
+        .then((result) => {
+          setStatements((prev) => {
+            const dup = prev.some((x) => x.id !== st.id && x.status === 'done' && x.result
+              && x.result.bank === result.bank && x.result.periodFrom === result.periodFrom
+              && x.result.statementNumber === result.statementNumber)
+            return prev.map((x) => x.id !== st.id ? x
+              : dup ? { ...x, status: 'error', error: 'This statement is already imported.' }
+              : { ...x, status: 'done', result })
+          })
+          setToast(result.verified
+            ? `✓ Imported ${result.transactions.length} transactions`
+            : 'Totals don’t match – statement not imported')
+        })
+        .catch((e: unknown) => {
+          console.warn('Could not read statement', e)
+          setToast('Could not read the statement')
+          update({
+            status: 'error',
+            error: e instanceof UnsupportedStatementError ? e.message : 'Could not read this file.',
+          })
+        })
+    }
+  }
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 3000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  useEffect(() => {
+    const t = themes.find((x) => x.name === theme)!
+    const root = document.documentElement.style
+    root.setProperty('--accent', t.accent)
+    root.setProperty('--accent-light', t.light)
+    root.setProperty('--accent-soft', t.soft)
+    try { localStorage.setItem('theme', theme) } catch { /* ignore */ }
+  }, [theme])
 
   const open = (id: PageId) => {
     setPage(id)
@@ -100,10 +280,10 @@ export default function App() {
   return (
     <div className="layout">
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        <div className="brand">
+        <button className="brand" onClick={() => open('home')} aria-label="Go to Home">
           <span className="brand-mark">B</span>
           <span>Budget</span>
-        </div>
+        </button>
         <nav>
           {menu.map((m) => (
             <button key={m.id}
@@ -115,6 +295,21 @@ export default function App() {
             </button>
           ))}
         </nav>
+
+        <div className="theme-picker">
+          <p className="theme-label">Colour</p>
+          <div className="swatches">
+            {themes.map((t) => (
+              <button key={t.name}
+                className={`swatch ${theme === t.name ? 'selected' : ''}`}
+                style={{ background: t.accent }}
+                title={t.name}
+                aria-label={`${t.name} colour`}
+                aria-pressed={theme === t.name}
+                onClick={() => setTheme(t.name)} />
+            ))}
+          </div>
+        </div>
       </aside>
 
       {menuOpen && <div className="backdrop" onClick={() => setMenuOpen(false)} />}
@@ -128,10 +323,27 @@ export default function App() {
             </svg>
           </button>
           <span className="topbar-title">{menu.find((m) => m.id === page)!.label}</span>
+          <button className="upload-button" onClick={pickFiles} aria-label="Upload bank statements">
+            <UploadIcon />
+            <span className="upload-text">Upload</span>
+          </button>
+          <button className={`home-button ${page === 'home' ? 'current' : ''}`}
+            aria-label="Go to Home" onClick={() => open('home')}>
+            <Icon id="home" />
+          </button>
         </div>
         <main className="content">
-          {page === 'home' ? <HomePage onOpen={open} /> : <PlaceholderPage id={page} />}
+          {page === 'home'
+            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles}
+                onRemove={(id) => setStatements((prev) => prev.filter((x) => x.id !== id))} />
+            : page === 'budgeting'
+              ? <BudgetingPage statements={verifiedStatements(statements)} onUpload={pickFiles} />
+              : <PlaceholderPage id={page} />}
         </main>
+        <input ref={fileInput} type="file" multiple hidden
+          accept=".pdf,application/pdf"
+          onChange={(e) => onFiles(e.target.files)} />
+        {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     </div>
   )
