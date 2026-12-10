@@ -7,6 +7,11 @@
 - Check every import: opening balance + all transactions must equal the closing balance on the statement. If not, show an error instead of importing.
 - Sort transactions into budget categories with rules (for example "ALBERT → Groceries"). When the user corrects a category, remember it for next time.
 - Support CSV export too, if the bank offers it.
+- Done: Česká spořitelna PDF statements (balance check, transactions on the Budgeting page).
+
+## Later: more banks
+
+- Raiffeisenbank statements, with the same balance check as Česká spořitelna. Needs a sample statement to see its layout.
 
 ## Later: automatic monthly statement import (concept)
 
