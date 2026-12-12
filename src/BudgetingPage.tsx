@@ -1,30 +1,53 @@
 import { useMemo, useState } from 'react'
 import type { ParsedStatement } from './parsers'
 import { date, money, monthName, typeLabel } from './format'
+import { CATEGORIES, categorize, categoryById, ruleKey, summarize } from './categories'
+import type { CategoryId, Overrides } from './categories'
 
 type Filter = 'all' | 'out' | 'in'
 
-export default function BudgetingPage({ statements, onUpload }: {
+export default function BudgetingPage({ statements, onUpload, overrides, onSetCategory }: {
   statements: ParsedStatement[]
   onUpload: () => void
+  overrides: Overrides
+  onSetCategory: (key: string, category: CategoryId, label: string) => void
 }) {
   const [selected, setSelected] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
+  const [catFilter, setCatFilter] = useState<CategoryId | null>(null)
 
   const st = statements[Math.min(selected, statements.length - 1)]
+  const summary = useMemo(() => (st ? summarize(st.transactions, overrides) : null), [st, overrides])
+
+  // Outgoing transfers to other accounts still in "Other": maybe the user's own savings
+  const unsure = useMemo(() => {
+    if (!st) return []
+    const seen = new Set<string>()
+    return st.transactions.filter((t) => {
+      const key = ruleKey(t)
+      if (!t.counterAccount || t.amount >= 0 || seen.has(key) || overrides[key]) return false
+      if (categorize(t, overrides) !== 'other') return false
+      seen.add(key)
+      return true
+    }).map((t) => ({
+      t,
+      total: st.transactions.filter((x) => ruleKey(x) === ruleKey(t)).reduce((s, x) => s + x.amount, 0),
+    })).sort((a, b) => a.total - b.total)
+  }, [st, overrides])
 
   const rows = useMemo(() => {
     if (!st) return []
     const q = search.trim().toLowerCase()
     return st.transactions
       .filter((t) => filter === 'all' || (filter === 'in' ? t.amount > 0 : t.amount < 0))
+      .filter((t) => !catFilter || categorize(t, overrides) === catFilter)
       .filter((t) => !q || `${t.label} ${t.details} ${typeLabel(t.type)}`.toLowerCase().includes(q))
       .map((t, i) => ({ t, i }))
       // Newest first, by the day the payment was made
       .sort((a, b) => (b.t.transactionDate ?? b.t.date).localeCompare(a.t.transactionDate ?? a.t.date) || b.i - a.i)
       .map(({ t }) => t)
-  }, [st, filter, search])
+  }, [st, filter, search, catFilter, overrides])
 
   if (!st) {
     return (
@@ -92,6 +115,84 @@ export default function BudgetingPage({ statements, onUpload }: {
         ✓ All {st.transactions.length} transactions read. Totals match the bank’s figures on the statement.
       </p>
 
+      {summary && (
+        <section className="result-section">
+          <div className={`result ${summary.result >= 0 ? 'saved' : 'lost'}`}>
+            <span className="result-label">
+              {summary.result >= 0 ? 'You saved' : 'You lost'} in {st.periodFrom ? monthName(st.periodFrom) : 'this period'}
+            </span>
+            <span className="result-value">{money(Math.abs(summary.result), cur)}</span>
+            <dl className="result-lines">
+              <div><dt>Income</dt><dd>{money(summary.income, cur)}</dd></div>
+              <div><dt>Spending</dt><dd>−{money(summary.spending, cur)}</dd></div>
+              <div className="result-total">
+                <dt>{summary.result >= 0 ? 'Saved' : 'Lost'}</dt>
+                <dd>{money(summary.result, cur, true)}</dd>
+              </div>
+            </dl>
+            <p className="result-note">
+              {summary.movedToSavings > 0
+                ? `${money(summary.movedToSavings, cur)} was moved to savings & investments. That counts as saved, not spent.`
+                : 'Money moved to your savings & investments counts as saved, not spent.'}
+            </p>
+          </div>
+
+          <div className="cat-box">
+            <h2>Where the money went</h2>
+            <ul className="cat-list">
+              {summary.byCategory.map(({ category, amount, count }) => {
+                const pct = summary.spending > 0 ? Math.max(0, (amount / summary.spending) * 100) : 0
+                return (
+                  <li key={category.id}>
+                    <button className={catFilter === category.id ? 'active' : ''}
+                      aria-pressed={catFilter === category.id}
+                      onClick={() => setCatFilter(catFilter === category.id ? null : category.id)}>
+                      <span className="cat-row">
+                        <span className="cat-dot" style={{ background: category.color }} />
+                        <span className="cat-name">{category.name}</span>
+                        <span className="cat-count">{count}×</span>
+                        <span className={`cat-amount ${amount < 0 ? 'pos' : ''}`}>
+                          {amount < 0 ? `${money(-amount, cur, true)} refunded` : money(amount, cur)}
+                        </span>
+                      </span>
+                      <span className="cat-bar">
+                        <span style={{ width: `${pct}%`, background: category.color }} />
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="cat-hint">Tap a category to see its transactions. Refunds are subtracted from their category, even when they’re for an earlier purchase.</p>
+          </div>
+        </section>
+      )}
+
+      {unsure.length > 0 && (
+        <section className="unsure">
+          <h2>Are any of these your own savings accounts?</h2>
+          <p>Money moved to your own savings or investment account isn’t spending. Mark it so your result is right. The app remembers your choice for future statements.</p>
+          <ul>
+            {unsure.map(({ t, total }) => {
+              return (
+                <li key={ruleKey(t)}>
+                  <span className="tx-main">
+                    <span className="tx-label">{t.label}</span>
+                    <span className="tx-sub">{money(total, cur)} this month</span>
+                  </span>
+                  <span className="unsure-actions">
+                    <button className="upload-button small"
+                      onClick={() => onSetCategory(ruleKey(t), 'savings', t.label)}>My savings</button>
+                    <button className="ghost-button"
+                      onClick={() => onSetCategory(ruleKey(t), 'other', t.label)}>No</button>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="tx-section">
         <div className="tx-toolbar">
           <div className="segmented" role="group" aria-label="Filter transactions">
@@ -102,6 +203,11 @@ export default function BudgetingPage({ statements, onUpload }: {
               </button>
             ))}
           </div>
+          {catFilter && (
+            <button className="chip-clear" onClick={() => setCatFilter(null)}>
+              {categoryById(catFilter).name} ✕
+            </button>
+          )}
           <input className="search" type="search" placeholder="Search, e.g. Billa"
             value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search transactions" />
         </div>
@@ -117,6 +223,12 @@ export default function BudgetingPage({ statements, onUpload }: {
                   {t.details && ` · ${t.details}`}
                 </span>
               </span>
+              <select className="cat-select" value={categorize(t, overrides)}
+                aria-label={`Category for ${t.label}`}
+                style={{ borderColor: categoryById(categorize(t, overrides)).color }}
+                onChange={(e) => onSetCategory(ruleKey(t), e.target.value as CategoryId, t.label)}>
+                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
               <span className="tx-amount-wrap">
                 <span className={`tx-amount ${t.amount > 0 ? 'pos' : ''}`}>{money(t.amount, cur, true)}</span>
                 {t.foreign && <span className="tx-foreign">{money(t.foreign.amount, t.foreign.currency)}</span>}

@@ -5,6 +5,8 @@ import { parseStatementFile, UnsupportedStatementError } from './parsers'
 import type { ParsedStatement } from './parsers'
 import { money, monthName } from './format'
 import BudgetingPage from './BudgetingPage'
+import { categoryById, loadOverrides, ruleKey, saveOverrides, summarize } from './categories'
+import type { CategoryId, Overrides } from './categories'
 
 type PageId = 'home' | 'investments' | 'budgeting' | 'networth' | 'goals' | 'savings'
 
@@ -116,7 +118,8 @@ function Icon({ id }: { id: PageId }) {
   )
 }
 
-function HomePage({ onOpen, statements, onUpload, onRemove }: {
+function HomePage({ onOpen, statements, onUpload, onRemove, overrides }: {
+  overrides: Overrides
   onOpen: (id: PageId) => void
   statements: Statement[]
   onUpload: () => void
@@ -126,13 +129,15 @@ function HomePage({ onOpen, statements, onUpload, onRemove }: {
     weekday: 'long', day: 'numeric', month: 'long',
   })
   const latest = verifiedStatements(statements)[0]
+  const latestSum = latest ? summarize(latest.transactions, overrides) : null
   const cards: { id: PageId; title: string; hint: string; value?: string }[] = [
     { id: 'networth', title: 'Net worth', hint: 'Add your accounts and assets to see your net worth.' },
     latest
       ? {
           id: 'budgeting', title: 'Monthly budget',
-          value: money(-latest.summary.totalOut, latest.currency),
-          hint: `Spent in ${latest.periodFrom ? monthName(latest.periodFrom) : 'the last statement'}.`,
+          value: money(latestSum!.spending, latest.currency),
+          hint: `Spent in ${latest.periodFrom ? monthName(latest.periodFrom) : 'the last statement'} · ${
+            latestSum!.result >= 0 ? 'saved' : 'lost'} ${money(Math.abs(latestSum!.result), latest.currency)}.`,
         }
       : { id: 'budgeting', title: 'Monthly budget', hint: 'Upload a bank statement to see your spending.' },
     { id: 'investments', title: 'Investments', hint: 'Add investments to follow their value.' },
@@ -213,6 +218,17 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setTheme] = useState(loadTheme)
   const [statements, setStatements] = useState<Statement[]>([])
+  const [overrides, setOverrides] = useState<Overrides>(loadOverrides)
+
+  const setCategory = (key: string, category: CategoryId, label: string) => {
+    setOverrides((prev) => {
+      const next = { ...prev, [key]: category }
+      saveOverrides(next)
+      return next
+    })
+    const count = statements.flatMap((s) => s.result?.transactions ?? []).filter((t) => ruleKey(t) === key).length
+    setToast(`${label} → ${categoryById(category).name}${count > 1 ? ` (${count} transactions)` : ''}`)
+  }
   const [toast, setToast] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const nextId = useRef(1)
@@ -334,10 +350,11 @@ export default function App() {
         </div>
         <main className="content">
           {page === 'home'
-            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles}
+            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles} overrides={overrides}
                 onRemove={(id) => setStatements((prev) => prev.filter((x) => x.id !== id))} />
             : page === 'budgeting'
-              ? <BudgetingPage statements={verifiedStatements(statements)} onUpload={pickFiles} />
+              ? <BudgetingPage statements={verifiedStatements(statements)} onUpload={pickFiles}
+                  overrides={overrides} onSetCategory={setCategory} />
               : <PlaceholderPage id={page} />}
         </main>
         <input ref={fileInput} type="file" multiple hidden
