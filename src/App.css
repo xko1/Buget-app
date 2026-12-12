@@ -1382,7 +1382,7 @@ nav {
   padding: 24px;
   margin-bottom: 16px;
   border-radius: 14px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-light));
+  background: linear-gradient(135deg, #059669, #10b981);
   color: #fff;
 }
 
