@@ -5,8 +5,10 @@ import { parseStatementFile, UnsupportedStatementError } from './parsers'
 import type { ParsedStatement } from './parsers'
 import { money, monthName } from './format'
 import BudgetingPage from './BudgetingPage'
-import { categoryById, loadOverrides, ruleKey, saveOverrides, summarize } from './categories'
-import type { CategoryId, Overrides } from './categories'
+import { categoryById, loadAssignments, ruleKey, saveAssignments, summarize } from './categories'
+import type { Assignments, CategoryId } from './categories'
+import type { Transaction } from './parsers'
+import type { AssignMode } from './CategoryDialog'
 
 type PageId = 'home' | 'investments' | 'budgeting' | 'networth' | 'goals' | 'savings'
 
@@ -118,8 +120,8 @@ function Icon({ id }: { id: PageId }) {
   )
 }
 
-function HomePage({ onOpen, statements, onUpload, onRemove, overrides }: {
-  overrides: Overrides
+function HomePage({ onOpen, statements, onUpload, onRemove, assignments }: {
+  assignments: Assignments
   onOpen: (id: PageId) => void
   statements: Statement[]
   onUpload: () => void
@@ -129,7 +131,7 @@ function HomePage({ onOpen, statements, onUpload, onRemove, overrides }: {
     weekday: 'long', day: 'numeric', month: 'long',
   })
   const latest = verifiedStatements(statements)[0]
-  const latestSum = latest ? summarize(latest.transactions, overrides) : null
+  const latestSum = latest ? summarize(latest.transactions, assignments) : null
   const cards: { id: PageId; title: string; hint: string; value?: string }[] = [
     { id: 'networth', title: 'Net worth', hint: 'Add your accounts and assets to see your net worth.' },
     latest
@@ -218,16 +220,49 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setTheme] = useState(loadTheme)
   const [statements, setStatements] = useState<Statement[]>([])
-  const [overrides, setOverrides] = useState<Overrides>(loadOverrides)
+  const [assignments, setAssignments] = useState<Assignments>(loadAssignments)
 
-  const setCategory = (key: string, category: CategoryId, label: string) => {
-    setOverrides((prev) => {
-      const next = { ...prev, [key]: category }
-      saveOverrides(next)
+  const updateAssignments = (fn: (a: Assignments) => Assignments) =>
+    setAssignments((prev) => {
+      const next = fn(prev)
+      saveAssignments(next)
       return next
     })
-    const count = statements.flatMap((s) => s.result?.transactions ?? []).filter((t) => ruleKey(t) === key).length
-    setToast(`${label} → ${categoryById(category).name}${count > 1 ? ` (${count} transactions)` : ''}`)
+
+  const assign = (t: Transaction, category: CategoryId, mode: AssignMode) => {
+    const name = categoryById(category).name
+    if (mode === 'single') {
+      updateAssignments((a) => ({ ...a, single: { ...a.single, [t.id!]: category } }))
+      setToast(`${t.label} → ${name} (this transaction only)`)
+      return
+    }
+    const key = ruleKey(t)
+    updateAssignments((a) => {
+      const single = { ...a.single }
+      delete single[t.id!]
+      return { rules: { ...a.rules, [key]: { category, label: t.label } }, single }
+    })
+    const count = statements.flatMap((s) => s.result?.transactions ?? []).filter((x) => ruleKey(x) === key).length
+    setToast(`${t.label} → ${name}, remembered${count > 1 ? ` (${count} transactions)` : ''}`)
+  }
+
+  const resetTx = (t: Transaction) => {
+    updateAssignments((a) => {
+      const single = { ...a.single }
+      delete single[t.id!]
+      return { ...a, single }
+    })
+    setToast(`${t.label}: manual choice removed`)
+  }
+
+  const removeRule = (key: string) => {
+    const label = assignments.rules[key]?.label ?? 'Rule'
+    updateAssignments((a) => {
+      const rules = { ...a.rules }
+      delete rules[key]
+      return { ...a, rules }
+    })
+    setToast(`${label} is no longer remembered`)
   }
   const [toast, setToast] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
@@ -350,11 +385,11 @@ export default function App() {
         </div>
         <main className="content">
           {page === 'home'
-            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles} overrides={overrides}
+            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles} assignments={assignments}
                 onRemove={(id) => setStatements((prev) => prev.filter((x) => x.id !== id))} />
             : page === 'budgeting'
               ? <BudgetingPage statements={verifiedStatements(statements)} onUpload={pickFiles}
-                  overrides={overrides} onSetCategory={setCategory} />
+                  assignments={assignments} onAssign={assign} onResetTx={resetTx} onRemoveRule={removeRule} />
               : <PlaceholderPage id={page} />}
         </main>
         <input ref={fileInput} type="file" multiple hidden

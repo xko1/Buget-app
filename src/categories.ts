@@ -37,34 +37,71 @@ export function ruleKey(t: Transaction) {
   return `name:${t.label.toLowerCase().replace(/[\d*#]+/g, ' ').replace(/\s+/g, ' ').trim()}`
 }
 
-export type Overrides = Record<string, CategoryId>
+/** A remembered choice: every transaction with the same shop / account gets this category. */
+export type Rule = { category: CategoryId; label: string }
 
-export function categorize(t: Transaction, overrides: Overrides): CategoryId {
-  const own = overrides[ruleKey(t)]
-  if (own) return own
+export type Assignments = {
+  /** Remembered: ruleKey -> category */
+  rules: Record<string, Rule>
+  /** Only one transaction: transaction id -> category */
+  single: Record<string, CategoryId>
+}
+
+export const emptyAssignments: Assignments = { rules: {}, single: {} }
+
+export type Source = 'single' | 'rule' | 'auto'
+
+export function sourceOf(t: Transaction, a: Assignments): Source {
+  if (t.id && a.single[t.id]) return 'single'
+  if (a.rules[ruleKey(t)]) return 'rule'
+  return 'auto'
+}
+
+export function categorize(t: Transaction, a: Assignments): CategoryId {
+  if (t.id && a.single[t.id]) return a.single[t.id]
+  const rule = a.rules[ruleKey(t)]
+  if (rule) return rule.category
   if (/^Výběr hotovosti/.test(t.type)) return 'cash'
   const text = `${t.label} ${t.details}`
-  const rule = RULES.find(([, re]) => re.test(text))
-  if (rule) return rule[0]
+  const match = RULES.find(([, re]) => re.test(text))
+  if (match) return match[0]
   // Money in that isn't a refund counts as income
   if (t.amount > 0 && !/^Vratka/.test(t.type)) return 'income'
   return 'other'
 }
 
-const KEY = 'categoryRules'
+const KEY = 'categoryAssignments'
+const OLD_KEY = 'categoryRules'
+const isCategory = (v: unknown): v is CategoryId => CATEGORIES.some((c) => c.id === v)
 
-export function loadOverrides(): Overrides {
+/** Load saved choices from this device (also converts the older format). */
+export function loadAssignments(): Assignments {
   try {
     const raw = localStorage.getItem(KEY)
-    const parsed = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      const rules: Assignments['rules'] = {}
+      const single: Assignments['single'] = {}
+      for (const [k, v] of Object.entries(parsed?.rules ?? {})) {
+        const r = v as Rule
+        if (r && isCategory(r.category)) rules[k] = { category: r.category, label: String(r.label ?? k) }
+      }
+      for (const [k, v] of Object.entries(parsed?.single ?? {})) if (isCategory(v)) single[k] = v
+      return { rules, single }
+    }
+    const old = JSON.parse(localStorage.getItem(OLD_KEY) ?? '{}')
+    const rules: Assignments['rules'] = {}
+    for (const [k, v] of Object.entries(old ?? {})) {
+      if (isCategory(v)) rules[k] = { category: v, label: k.replace(/^(acc|name):/, '') }
+    }
+    return { rules, single: {} }
   } catch {
-    return {}
+    return { rules: {}, single: {} }
   }
 }
 
-export function saveOverrides(o: Overrides) {
-  try { localStorage.setItem(KEY, JSON.stringify(o)) } catch { /* storage not available */ }
+export function saveAssignments(a: Assignments) {
+  try { localStorage.setItem(KEY, JSON.stringify(a)) } catch { /* storage not available */ }
 }
 
 export type MonthSummary = {
@@ -78,10 +115,10 @@ export type MonthSummary = {
   byCategory: { category: Category; amount: number; count: number }[]
 }
 
-export function summarize(transactions: Transaction[], overrides: Overrides): MonthSummary {
+export function summarize(transactions: Transaction[], assignments: Assignments): MonthSummary {
   const totals = new Map<CategoryId, { amount: number; count: number }>()
   for (const t of transactions) {
-    const id = categorize(t, overrides)
+    const id = categorize(t, assignments)
     const cur = totals.get(id) ?? { amount: 0, count: 0 }
     cur.amount += t.amount
     cur.count++

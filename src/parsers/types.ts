@@ -5,6 +5,8 @@ export type TextItem = { x: number; y: number; str: string }
 export type PageText = TextItem[]
 
 export type Transaction = {
+  /** Stable id within a statement (same file always gives the same ids) */
+  id?: string
   /** Date the bank posted it, YYYY-MM-DD */
   date: string
   /** Date the card payment actually happened, if different from date */

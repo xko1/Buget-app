@@ -1,24 +1,30 @@
 import { useMemo, useState } from 'react'
 import type { ParsedStatement } from './parsers'
 import { date, money, monthName, typeLabel } from './format'
-import { CATEGORIES, categorize, categoryById, ruleKey, summarize } from './categories'
-import type { CategoryId, Overrides } from './categories'
+import { categorize, categoryById, ruleKey, sourceOf, summarize } from './categories'
+import type { Assignments, CategoryId } from './categories'
+import type { Transaction } from './parsers'
+import CategoryDialog from './CategoryDialog'
+import type { AssignMode } from './CategoryDialog'
 
 type Filter = 'all' | 'out' | 'in'
 
-export default function BudgetingPage({ statements, onUpload, overrides, onSetCategory }: {
+export default function BudgetingPage({ statements, onUpload, assignments, onAssign, onResetTx, onRemoveRule }: {
   statements: ParsedStatement[]
   onUpload: () => void
-  overrides: Overrides
-  onSetCategory: (key: string, category: CategoryId, label: string) => void
+  assignments: Assignments
+  onAssign: (t: Transaction, category: CategoryId, mode: AssignMode) => void
+  onResetTx: (t: Transaction) => void
+  onRemoveRule: (key: string) => void
 }) {
+  const [editing, setEditing] = useState<Transaction | null>(null)
   const [selected, setSelected] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState<CategoryId | null>(null)
 
   const st = statements[Math.min(selected, statements.length - 1)]
-  const summary = useMemo(() => (st ? summarize(st.transactions, overrides) : null), [st, overrides])
+  const summary = useMemo(() => (st ? summarize(st.transactions, assignments) : null), [st, assignments])
 
   // Outgoing transfers to other accounts still in "Other": maybe the user's own savings
   const unsure = useMemo(() => {
@@ -26,28 +32,28 @@ export default function BudgetingPage({ statements, onUpload, overrides, onSetCa
     const seen = new Set<string>()
     return st.transactions.filter((t) => {
       const key = ruleKey(t)
-      if (!t.counterAccount || t.amount >= 0 || seen.has(key) || overrides[key]) return false
-      if (categorize(t, overrides) !== 'other') return false
+      if (!t.counterAccount || t.amount >= 0 || seen.has(key) || assignments.rules[key]) return false
+      if (categorize(t, assignments) !== 'other') return false
       seen.add(key)
       return true
     }).map((t) => ({
       t,
       total: st.transactions.filter((x) => ruleKey(x) === ruleKey(t)).reduce((s, x) => s + x.amount, 0),
     })).sort((a, b) => a.total - b.total)
-  }, [st, overrides])
+  }, [st, assignments])
 
   const rows = useMemo(() => {
     if (!st) return []
     const q = search.trim().toLowerCase()
     return st.transactions
       .filter((t) => filter === 'all' || (filter === 'in' ? t.amount > 0 : t.amount < 0))
-      .filter((t) => !catFilter || categorize(t, overrides) === catFilter)
+      .filter((t) => !catFilter || categorize(t, assignments) === catFilter)
       .filter((t) => !q || `${t.label} ${t.details} ${typeLabel(t.type)}`.toLowerCase().includes(q))
       .map((t, i) => ({ t, i }))
       // Newest first, by the day the payment was made
       .sort((a, b) => (b.t.transactionDate ?? b.t.date).localeCompare(a.t.transactionDate ?? a.t.date) || b.i - a.i)
       .map(({ t }) => t)
-  }, [st, filter, search, catFilter, overrides])
+  }, [st, filter, search, catFilter, assignments])
 
   if (!st) {
     return (
@@ -182,9 +188,9 @@ export default function BudgetingPage({ statements, onUpload, overrides, onSetCa
                   </span>
                   <span className="unsure-actions">
                     <button className="upload-button small"
-                      onClick={() => onSetCategory(ruleKey(t), 'savings', t.label)}>My savings</button>
+                      onClick={() => onAssign(t, 'savings', 'rule')}>My savings</button>
                     <button className="ghost-button"
-                      onClick={() => onSetCategory(ruleKey(t), 'other', t.label)}>No</button>
+                      onClick={() => onAssign(t, 'other', 'rule')}>No</button>
                   </span>
                 </li>
               )
@@ -223,12 +229,7 @@ export default function BudgetingPage({ statements, onUpload, overrides, onSetCa
                   {t.details && ` · ${t.details}`}
                 </span>
               </span>
-              <select className="cat-select" value={categorize(t, overrides)}
-                aria-label={`Category for ${t.label}`}
-                style={{ borderColor: categoryById(categorize(t, overrides)).color }}
-                onChange={(e) => onSetCategory(ruleKey(t), e.target.value as CategoryId, t.label)}>
-                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <CategoryChip t={t} assignments={assignments} onClick={() => setEditing(t)} />
               <span className="tx-amount-wrap">
                 <span className={`tx-amount ${t.amount > 0 ? 'pos' : ''}`}>{money(t.amount, cur, true)}</span>
                 {t.foreign && <span className="tx-foreign">{money(t.foreign.amount, t.foreign.currency)}</span>}
@@ -241,6 +242,63 @@ export default function BudgetingPage({ statements, onUpload, overrides, onSetCa
           {rows.length} of {st.transactions.length} transactions · total {money(shownTotal, cur, true)}
         </p>
       </section>
+
+      <RulesList assignments={assignments} onRemove={onRemoveRule} />
+
+      {editing && (
+        <CategoryDialog
+          t={editing}
+          current={categorize(editing, assignments)}
+          source={sourceOf(editing, assignments)}
+          sameCount={st.transactions.filter((x) => ruleKey(x) === ruleKey(editing)).length}
+          onSave={(category, mode) => { onAssign(editing, category, mode); setEditing(null) }}
+          onReset={() => { onResetTx(editing); setEditing(null) }}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
+  )
+}
+
+function CategoryChip({ t, assignments, onClick }: {
+  t: Transaction
+  assignments: Assignments
+  onClick: () => void
+}) {
+  const cat = categoryById(categorize(t, assignments))
+  const source = sourceOf(t, assignments)
+  return (
+    <button className="cat-chip" onClick={onClick} aria-label={`Category: ${cat.name}. Change`}>
+      <span className="cat-dot" style={{ background: cat.color }} />
+      <span className="cat-chip-name">{cat.name}</span>
+      {source !== 'auto' && (
+        <span className="cat-chip-mark" title={source === 'single' ? 'Set for this transaction only' : 'Remembered'}>
+          {source === 'single' ? 'manual' : 'remembered'}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function RulesList({ assignments, onRemove }: { assignments: Assignments; onRemove: (key: string) => void }) {
+  const rules = Object.entries(assignments.rules).sort((a, b) => a[1].label.localeCompare(b[1].label))
+  if (rules.length === 0) return null
+  return (
+    <details className="rules">
+      <summary>Remembered categories ({rules.length})</summary>
+      <p>These shops and accounts always get the category you chose, also in future statements.</p>
+      <ul>
+        {rules.map(([key, r]) => {
+          const cat = categoryById(r.category)
+          return (
+            <li key={key}>
+              <span className="rule-label">{r.label}</span>
+              <span className="rule-cat"><span className="cat-dot" style={{ background: cat.color }} />{cat.name}</span>
+              <button className="ghost-button" onClick={() => onRemove(key)}>Forget</button>
+            </li>
+          )
+        })}
+      </ul>
+    </details>
   )
 }

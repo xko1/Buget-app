@@ -210,6 +210,14 @@ export function parseCsasStatement(pages: PageText[]): ParsedStatement {
   }
 
   const transactions = blocks.map(buildTransaction)
+  // Stable ids: same date, amount and name get a running number
+  const seen = new Map<string, number>()
+  for (const t of transactions) {
+    const base = `${t.date}|${t.amount}|${t.label}`
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    t.id = `${base}|${n}`
+  }
 
   const sumIn = transactions.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0)
   const sumOut = transactions.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0)
