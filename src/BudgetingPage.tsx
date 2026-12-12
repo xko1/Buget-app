@@ -107,7 +107,7 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
         </div>
         <div className="stat">
           <span className="stat-label">Difference</span>
-          <span className={`stat-value ${totalIn + totalOut >= 0 ? 'pos' : 'neg'}`}>
+          <span className={`stat-value ${totalIn + totalOut >= 0 ? 'pos' : ''}`}>
             {money(totalIn + totalOut, cur, true)}
           </span>
         </div>

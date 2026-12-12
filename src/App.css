@@ -789,7 +789,7 @@ nav {
 }
 
 .result.saved { background: linear-gradient(135deg, #059669, #10b981); }
-.result.lost { background: linear-gradient(135deg, #b91c1c, #ef4444); }
+.result.lost { background: linear-gradient(135deg, #1d4ed8, #3b82f6); }
 
 .result-label {
   font-size: 15px;
@@ -1515,4 +1515,18 @@ nav {
     grid-column: 2;
     min-width: 0;
   }
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.date-row {
+  display: flex;
+  gap: 8px;
+}
+
+.date-row .ghost-button {
+  height: 44px;
 }

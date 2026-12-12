@@ -2,7 +2,10 @@ import type { ParsedStatement } from './parsers'
 import { categorize } from './categories'
 import type { Assignments } from './categories'
 
-/** What the user had saved on a given day, before the statements take over. */
+/**
+ * What the user had saved before the statements take over.
+ * date = '' means "before all my statements": every uploaded month is added.
+ */
 export type SavingsStart = { amount: number; date: string }
 
 export type SavingsMonth = {
@@ -13,6 +16,8 @@ export type SavingsMonth = {
   /** Savings total at the end of that month */
   total: number
   count: number
+  /** Savings payments in this month that were skipped because they are on or before the start date */
+  skipped: number
 }
 
 export type SavingsSummary = {
@@ -34,10 +39,11 @@ export function savingsSummary(
   let total = start.amount
   const months: SavingsMonth[] = []
   for (const st of chronological) {
-    const items = st.transactions.filter((t) => t.date > start.date && categorize(t, assignments) === 'savings')
+    const all = st.transactions.filter((t) => categorize(t, assignments) === 'savings')
+    const items = all.filter((t) => !start.date || t.date > start.date)
     const added = -items.reduce((s, t) => s + t.amount, 0)
     total += added
-    months.push({ month: st.periodFrom ?? '', added, total, count: items.length })
+    months.push({ month: st.periodFrom ?? '', added, total, count: items.length, skipped: all.length - items.length })
   }
   return { start, added: total - start.amount, total, months: months.reverse() }
 }
@@ -47,7 +53,9 @@ const KEY = 'savingsStart'
 export function loadSavingsStart(): SavingsStart | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (v && Number.isFinite(v.amount) && /^\d{4}-\d{2}-\d{2}$/.test(v.date)) return { amount: v.amount, date: v.date }
+    if (v && Number.isFinite(v.amount) && /^(\d{4}-\d{2}-\d{2})?$/.test(v.date ?? '')) {
+      return { amount: v.amount, date: v.date ?? '' }
+    }
   } catch { /* storage not available */ }
   return null
 }

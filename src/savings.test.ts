@@ -30,3 +30,10 @@ test('reads typed amounts', () => {
   assert.equal(parseMoneyInput('1234,5 Kč'), 123450)
   assert.equal(parseMoneyInput('abc'), null)
 })
+
+test('an empty start date adds every uploaded month', () => {
+  const assignments = { rules: { 'acc:9/0800': { category: 'savings' as const, label: 'x' } }, single: {} }
+  const s = savingsSummary([statement('2030-01-01', [tx('a', '2030-01-15', -300000, '9/0800')])],
+    assignments, { amount: 100, date: '' })
+  assert.equal(s.total, 300100)
+})
