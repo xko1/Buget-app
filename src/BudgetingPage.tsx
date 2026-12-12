@@ -138,8 +138,8 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
             </dl>
             <p className="result-note">
               {summary.movedToSavings > 0
-                ? `${money(summary.movedToSavings, cur)} was moved to savings & investments. That counts as saved, not spent.`
-                : 'Money moved to your savings & investments counts as saved, not spent.'}
+                ? `${money(summary.movedToSavings, cur)} was moved to Savings and Investing. That counts as saved, not spent.`
+                : 'Money moved to Savings or Investing counts as saved, not spent.'}
             </p>
           </div>
 
@@ -147,7 +147,9 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
             <h2>Where the money went</h2>
             <ul className="cat-list">
               {summary.byCategory.map(({ category, amount, count }) => {
-                const pct = summary.spending > 0 ? Math.max(0, (amount / summary.spending) * 100) : 0
+                // Share of all money out (spending + savings + investing)
+                const allOut = summary.spending + summary.movedToSavings
+                const pct = allOut > 0 ? Math.max(0, (amount / allOut) * 100) : 0
                 return (
                   <li key={category.id}>
                     <button className={catFilter === category.id ? 'active' : ''}
@@ -169,7 +171,7 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
                 )
               })}
             </ul>
-            <p className="cat-hint">Tap a category to see its transactions. Refunds are subtracted from their category, even when they’re for an earlier purchase.</p>
+            <p className="cat-hint">Tap a category to see its transactions. Savings and Investing count as saved, not spent. Refunds are subtracted from their category, even when they’re for an earlier purchase.</p>
           </div>
         </section>
       )}
@@ -183,7 +185,7 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
               return (
                 <li key={ruleKey(t)}>
                   <span className="tx-main">
-                    <span className="tx-label">{t.label}</span>
+                    <span className="tx-label" title={t.label}>{t.label}</span>
                     <span className="tx-sub">{money(total, cur)} this month</span>
                   </span>
                   <span className="unsure-actions">
@@ -223,8 +225,8 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
             <li key={i}>
               <span className="tx-date">{date(t.transactionDate ?? t.date)}</span>
               <span className="tx-main">
-                <span className="tx-label">{t.label}</span>
-                <span className="tx-sub">
+                <span className="tx-label" title={t.label}>{t.label}</span>
+                <span className="tx-sub" title={`${typeLabel(t.type)}${t.details ? ` · ${t.details}` : ''}`}>
                   {typeLabel(t.type)}
                   {t.details && ` · ${t.details}`}
                 </span>
@@ -292,7 +294,7 @@ function RulesList({ assignments, onRemove }: { assignments: Assignments; onRemo
           const cat = categoryById(r.category)
           return (
             <li key={key}>
-              <span className="rule-label">{r.label}</span>
+              <span className="rule-label" title={r.label}>{r.label}</span>
               <span className="rule-cat"><span className="cat-dot" style={{ background: cat.color }} />{cat.name}</span>
               <button className="ghost-button" onClick={() => onRemove(key)}>Forget</button>
             </li>

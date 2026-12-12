@@ -1,6 +1,6 @@
 /** Minor units (haléře) -> "1 234,50 Kč" */
 export function money(minor: number, currency = 'CZK', signed = false) {
-  const text = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency }).format(minor / 100)
+  const text = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency }).format(minor / 100 || 0)
   return signed && minor > 0 ? `+${text}` : text
 }
 

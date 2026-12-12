@@ -17,6 +17,7 @@ test('sorts common shops into categories', () => {
   assert.equal(categorize(tx('ATM', -100, 'Výběr hotovosti z bankomatu'), emptyAssignments), 'cash')
   assert.equal(categorize(tx('EXAMPLE EMPLOYER', 5000, 'Příchozí úhrada'), emptyAssignments), 'income')
   assert.equal(categorize(tx('Unknown place', -100), emptyAssignments), 'other')
+  assert.equal(categorize(tx('IBKR', -100, 'Zahraniční odchozí úhrada'), emptyAssignments), 'investing')
 })
 
 test('the user’s choice wins and applies to the same account', () => {

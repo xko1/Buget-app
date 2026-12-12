@@ -183,7 +183,7 @@ function HomePage({ onOpen, statements, onUpload, onRemove, assignments }: {
               <li key={st.id}>
                 <span className="file-ext">{st.file.name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
                 <span className="file-info">
-                  <span className="file-name">{st.file.name}</span>
+                  <span className="file-name" title={st.file.name}>{st.file.name}</span>
                   <span className="file-meta">
                     {formatSize(st.file.size)} · added {st.addedAt.toLocaleDateString()}
                   </span>
@@ -219,6 +219,7 @@ export default function App() {
   const [page, setPage] = useState<PageId>('home')
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setTheme] = useState(loadTheme)
+  const [themeOpen, setThemeOpen] = useState(false)
   const [statements, setStatements] = useState<Statement[]>([])
   const [assignments, setAssignments] = useState<Assignments>(loadAssignments)
 
@@ -348,18 +349,33 @@ export default function App() {
         </nav>
 
         <div className="theme-picker">
-          <p className="theme-label">Colour</p>
-          <div className="swatches">
-            {themes.map((t) => (
-              <button key={t.name}
-                className={`swatch ${theme === t.name ? 'selected' : ''}`}
-                style={{ background: t.accent }}
-                title={t.name}
-                aria-label={`${t.name} colour`}
-                aria-pressed={theme === t.name}
-                onClick={() => setTheme(t.name)} />
-            ))}
-          </div>
+          <button className="theme-toggle" aria-expanded={themeOpen} aria-controls="theme-swatches"
+            onClick={() => setThemeOpen((o) => !o)}>
+            <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.3-.9.3-1.8 1.3-1.8H17a4 4 0 0 0 4-4c0-5-4-9.3-9-9.3z" />
+              <circle cx="7.5" cy="11" r="1" /><circle cx="10.5" cy="7.5" r="1" /><circle cx="15" cy="7.5" r="1" />
+            </svg>
+            <span>Theme</span>
+            <span className="theme-current" style={{ background: themes.find((t) => t.name === theme)!.accent }} />
+            <svg className={`chevron ${themeOpen ? 'open' : ''}`} viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 15l6-6 6 6" />
+            </svg>
+          </button>
+          {themeOpen && (
+            <div className="swatches" id="theme-swatches">
+              {themes.map((t) => (
+                <button key={t.name}
+                  className={`swatch ${theme === t.name ? 'selected' : ''}`}
+                  style={{ background: t.accent }}
+                  title={t.name}
+                  aria-label={`${t.name} colour`}
+                  aria-pressed={theme === t.name}
+                  onClick={() => setTheme(t.name)} />
+              ))}
+            </div>
+          )}
         </div>
       </aside>
 

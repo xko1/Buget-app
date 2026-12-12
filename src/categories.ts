@@ -2,7 +2,7 @@ import type { Transaction } from './parsers'
 
 export type CategoryId =
   | 'food' | 'housing' | 'fun' | 'transport' | 'shopping' | 'cash' | 'other'
-  | 'savings' | 'income'
+  | 'savings' | 'investing' | 'income'
 
 export type Category = { id: CategoryId; name: string; color: string; kind: 'spending' | 'savings' | 'income' }
 
@@ -14,7 +14,8 @@ export const CATEGORIES: Category[] = [
   { id: 'shopping', name: 'Shopping', color: '#14b8a6', kind: 'spending' },
   { id: 'cash', name: 'Cash', color: '#64748b', kind: 'spending' },
   { id: 'other', name: 'Other', color: '#94a3b8', kind: 'spending' },
-  { id: 'savings', name: 'Savings & investments', color: '#10b981', kind: 'savings' },
+  { id: 'savings', name: 'Savings', color: '#10b981', kind: 'savings' },
+  { id: 'investing', name: 'Investing', color: '#0ea5e9', kind: 'savings' },
   { id: 'income', name: 'Income', color: '#059669', kind: 'income' },
 ]
 
@@ -28,7 +29,7 @@ const RULES: [CategoryId, RegExp][] = [
   ['fun', /netflix|spotify|\bhbo\b|max\.com|disney|crunchyroll|steam|battle\.net|playstation|xbox|nintendo|google play|apple\.com|audioteka|nvidia|\bkino\b|cinema|booking|bkg\*|hotel|airbnb|airalo|ticket|vstupenk|games/i],
   ['shopping', /alza|ikea|\bdm\b|rossmann|amazon|aliexpress|temu|mall\.cz|datart|notino|zalando|decathlon|h&m|\bhm\b/i],
   // "U1234567" is the reference format for deposits to an Interactive Brokers account
-  ['savings', /\bibkr\b|^U\d{7,8}\b|interactive brokers|trading ?212|\bxtb\b|portu|fondee|degiro|anycoin|coinmate/i],
+  ['investing', /\bibkr\b|^U\d{7,8}\b|interactive brokers|trading ?212|\bxtb\b|portu|fondee|degiro|anycoin|coinmate/i],
 ]
 
 /** Key used to remember the user's choice: the account for transfers, otherwise the shop name. */
@@ -108,7 +109,7 @@ export type MonthSummary = {
   income: number
   /** Positive number: what was spent, after refunds */
   spending: number
-  /** Positive number: net amount moved to savings & investments */
+  /** Positive number: net amount moved to Savings and Investing */
   movedToSavings: number
   /** income - spending: positive = saved, negative = lost */
   result: number
@@ -131,11 +132,12 @@ export function summarize(transactions: Transaction[], assignments: Assignments)
   return {
     income,
     spending,
-    movedToSavings: -get('savings'),
+    movedToSavings: CATEGORIES.filter((c) => c.kind === 'savings').reduce((sum, c) => sum - get(c.id), 0),
     result: income - spending,
-    byCategory: spendingCats
+    // Everything that went out, biggest first. Savings and Investing always show, even at zero.
+    byCategory: CATEGORIES.filter((c) => c.kind !== 'income')
       .map((category) => ({ category, amount: -get(category.id), count: totals.get(category.id)?.count ?? 0 }))
-      .filter((c) => c.count > 0)
+      .filter((c) => c.count > 0 || c.category.kind === 'savings')
       .sort((a, b) => b.amount - a.amount),
   }
 }

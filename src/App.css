@@ -90,13 +90,59 @@ nav {
 /* ---------- Colour picker ---------- */
 .theme-picker {
   margin-top: auto;
-  padding: 16px 10px 4px;
+  padding: 12px 10px 4px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.theme-label {
-  margin: 0 0 10px;
-  font-size: 13px;
+.theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  margin: 0 -10px;
+  width: calc(100% + 20px);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.theme-toggle > span:first-of-type {
+  flex: 1;
+}
+
+.theme-current {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+  transition: transform 0.15s;
+}
+
+.chevron.open {
+  transform: rotate(0deg);
 }
 
 .swatches {
