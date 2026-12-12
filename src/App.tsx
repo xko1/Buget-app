@@ -9,6 +9,9 @@ import { categoryById, loadAssignments, ruleKey, saveAssignments, summarize } fr
 import type { Assignments, CategoryId } from './categories'
 import type { Transaction } from './parsers'
 import type { AssignMode } from './CategoryDialog'
+import SavingsPage from './SavingsPage'
+import { loadSavingsStart, saveSavingsStart, savingsSummary } from './savings'
+import type { SavingsStart } from './savings'
 
 type PageId = 'home' | 'investments' | 'budgeting' | 'networth' | 'goals' | 'savings'
 
@@ -120,8 +123,9 @@ function Icon({ id }: { id: PageId }) {
   )
 }
 
-function HomePage({ onOpen, statements, onUpload, onRemove, assignments }: {
+function HomePage({ onOpen, statements, onUpload, onRemove, assignments, savingsStart }: {
   assignments: Assignments
+  savingsStart: SavingsStart | null
   onOpen: (id: PageId) => void
   statements: Statement[]
   onUpload: () => void
@@ -142,6 +146,13 @@ function HomePage({ onOpen, statements, onUpload, onRemove, assignments }: {
             latestSum!.result >= 0 ? 'saved' : 'lost'} ${money(Math.abs(latestSum!.result), latest.currency)}.`,
         }
       : { id: 'budgeting', title: 'Monthly budget', hint: 'Upload a bank statement to see your spending.' },
+    savingsStart
+      ? {
+          id: 'savings', title: 'Savings',
+          value: money(savingsSummary(verifiedStatements(statements), assignments, savingsStart).total),
+          hint: 'Starting amount plus what you saved each month.',
+        }
+      : { id: 'savings', title: 'Savings', hint: 'Enter your starting amount to track your savings.' },
     { id: 'investments', title: 'Investments', hint: 'Add investments to follow their value.' },
     { id: 'goals', title: 'Goals', hint: 'Create a savings goal to track your progress.' },
   ]
@@ -222,6 +233,13 @@ export default function App() {
   const [themeOpen, setThemeOpen] = useState(false)
   const [statements, setStatements] = useState<Statement[]>([])
   const [assignments, setAssignments] = useState<Assignments>(loadAssignments)
+  const [savingsStart, setSavingsStart] = useState<SavingsStart | null>(loadSavingsStart)
+
+  const updateSavingsStart = (v: SavingsStart | null) => {
+    setSavingsStart(v)
+    saveSavingsStart(v)
+    setToast('Starting amount saved')
+  }
 
   const updateAssignments = (fn: (a: Assignments) => Assignments) =>
     setAssignments((prev) => {
@@ -401,12 +419,15 @@ export default function App() {
         </div>
         <main className="content">
           {page === 'home'
-            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles} assignments={assignments}
+            ? <HomePage onOpen={open} statements={statements} onUpload={pickFiles} assignments={assignments} savingsStart={savingsStart}
                 onRemove={(id) => setStatements((prev) => prev.filter((x) => x.id !== id))} />
             : page === 'budgeting'
               ? <BudgetingPage statements={verifiedStatements(statements)} onUpload={pickFiles}
                   assignments={assignments} onAssign={assign} onResetTx={resetTx} onRemoveRule={removeRule} />
-              : <PlaceholderPage id={page} />}
+              : page === 'savings'
+                ? <SavingsPage statements={verifiedStatements(statements)} assignments={assignments}
+                    start={savingsStart} onSaveStart={updateSavingsStart} onGoBudgeting={() => open('budgeting')} />
+                : <PlaceholderPage id={page} />}
         </main>
         <input ref={fileInput} type="file" multiple hidden
           accept=".pdf,application/pdf"
