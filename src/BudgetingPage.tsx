@@ -74,6 +74,27 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
   const cur = st.currency
   const shownTotal = rows.reduce((s, t) => s + t.amount, 0)
 
+  // Split money in / out so the top figures add up with the result box
+  const split = { income: 0, refunds: 0, fromSavings: 0, toSavings: 0, spentGross: 0 }
+  for (const t of st.transactions) {
+    const kind = categoryById(categorize(t, assignments)).kind
+    if (t.amount > 0) {
+      if (kind === 'income') split.income += t.amount
+      else if (kind === 'savings') split.fromSavings += t.amount
+      else split.refunds += t.amount
+    } else if (kind === 'savings') split.toSavings -= t.amount
+    else split.spentGross -= t.amount
+  }
+  const inParts = [
+    ['income', split.income],
+    ['refunds', split.refunds],
+    ['from savings & investing', split.fromSavings],
+  ].filter(([, v]) => v !== 0) as [string, number][]
+  const outParts = [
+    ['spending', split.spentGross],
+    ['to savings & investing', split.toSavings],
+  ].filter(([, v]) => v !== 0) as [string, number][]
+
   return (
     <>
       <header className="page-header">
@@ -100,10 +121,20 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
         <div className="stat">
           <span className="stat-label">Money in</span>
           <span className="stat-value pos">{money(totalIn, cur)}</span>
+          {inParts.length > 1 && (
+            <span className="stat-parts">
+              {inParts.map(([name, v]) => <span key={name}>{money(v, cur)} {name}</span>)}
+            </span>
+          )}
         </div>
         <div className="stat">
           <span className="stat-label">Money out</span>
           <span className="stat-value">{money(-totalOut, cur)}</span>
+          {outParts.length > 1 && (
+            <span className="stat-parts">
+              {outParts.map(([name, v]) => <span key={name}>{money(v, cur)} {name}</span>)}
+            </span>
+          )}
         </div>
         <div className="stat">
           <span className="stat-label">Difference</span>
@@ -130,7 +161,7 @@ export default function BudgetingPage({ statements, onUpload, assignments, onAss
             <span className="result-value">{money(Math.abs(summary.result), cur)}</span>
             <dl className="result-lines">
               <div><dt>Income</dt><dd>{money(summary.income, cur)}</dd></div>
-              <div><dt>Spending</dt><dd>−{money(summary.spending, cur)}</dd></div>
+              <div><dt>Spending{split.refunds > 0 ? ' (after refunds)' : ''}</dt><dd>−{money(summary.spending, cur)}</dd></div>
               <div className="result-total">
                 <dt>{summary.result >= 0 ? 'Saved' : 'Lost'}</dt>
                 <dd>{money(summary.result, cur, true)}</dd>
